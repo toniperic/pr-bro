@@ -95,8 +95,9 @@ pub async fn run_tui(mut app: App, mut client: octocrab::Octocrab) -> anyhow::Re
             if handle.is_finished() {
                 let handle = pending_fetch.take().unwrap();
                 match handle.await {
-                    Ok(Ok(Ok((active, snoozed, rate_limit)))) => {
+                    Ok(Ok(Ok((active, snoozed, rate_limit, failures)))) => {
                         app.update_prs(active, snoozed, rate_limit);
+                        app.report_query_failures(&failures, false);
                     }
                     Ok(Ok(Err(e))) => {
                         if e.downcast_ref::<crate::fetch::AuthError>().is_some() {
@@ -148,8 +149,16 @@ pub async fn run_tui(mut app: App, mut client: octocrab::Octocrab) -> anyhow::Re
                                     app.show_flash(format!("Re-auth cancelled: {}", pe));
                                 }
                             }
+                        } else if let Some(all) = e.downcast_ref::<crate::fetch::AllQueriesFailed>()
+                        {
+                            app.report_query_failures(&all.failures, true);
                         } else {
-                            app.show_flash(format!("Refresh failed: {}", e));
+                            app.record_error(
+                                "Refresh failed",
+                                format!("{:#}", e),
+                                "Refresh failed",
+                                false,
+                            );
                         }
                     }
                     Ok(Err(_elapsed)) => {
@@ -231,15 +240,49 @@ pub async fn run_tui(mut app: App, mut client: octocrab::Octocrab) -> anyhow::Re
     // Restore terminal
     ratatui::restore();
 
-    // Flush buffered stderr messages now that the terminal is restored
+    // Flush buffered stderr messages now that the terminal is restored.
+    // Auto-refresh repeats the same failures, so print each message once.
+    let mut seen = std::collections::HashSet::new();
     for msg in crate::stderr_buffer::drain() {
-        eprintln!("{}", msg);
+        if seen.insert(msg.clone()) {
+            eprintln!("{}", msg);
+        }
+    }
+
+    // Point people at the option they may not know about
+    if app.had_transient_errors && !app.config.error_popup {
+        eprintln!();
+        eprintln!(
+            "Tip: some refreshes failed temporarily while PR Bro was open. Press 'e' in the TUI \
+             to see errors, or set `error_popup: true` in your config to show them in a popup \
+             as they happen."
+        );
+        eprintln!("     See https://github.com/toniperic/pr-bro/blob/master/docs/configuration.md#error-popup");
     }
 
     Ok(())
 }
 
 fn handle_key_event(app: &mut App, key: KeyEvent) {
+    // The error popup sits on top of the normal view and captures its keys.
+    if app.error_popup.is_some() && app.input_mode == app::InputMode::Normal {
+        match key.code {
+            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('x') => app.dismiss_error_popup(),
+            KeyCode::Char('q') => app.should_quit = true,
+            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                app.should_quit = true
+            }
+            KeyCode::Char('r') => {
+                app.dismiss_error_popup();
+                app.needs_refresh = true;
+                app.force_refresh = true;
+                app.show_flash("Refreshing (fresh data)...".to_string());
+            }
+            _ => {}
+        }
+        return;
+    }
+
     match app.input_mode {
         app::InputMode::Normal => {
             match key.code {
@@ -286,6 +329,9 @@ fn handle_key_event(app: &mut App, key: KeyEvent) {
 
                 // Help
                 KeyCode::Char('?') => app.show_help(),
+
+                // Errors from the last refresh
+                KeyCode::Char('e') => app.show_last_error(),
 
                 // Score breakdown
                 KeyCode::Char('b') => app.show_score_breakdown(),
