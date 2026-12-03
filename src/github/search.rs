@@ -67,30 +67,30 @@ pub async fn search_prs(client: &Octocrab, query: &str) -> Result<Vec<PullReques
                 return Ok(prs);
             }
             Err(e) => {
-                let error_str = format!("{:?}", e);
+                use crate::github::errors::{classify, diagnose_access, sso_error, ErrorKind};
 
-                // Auth errors: fail immediately with typed AuthError (no retry)
-                if error_str.contains("401") || error_str.contains("Bad credentials") {
-                    return Err(crate::fetch::AuthError {
-                        message:
-                            "Authentication failed. Your GitHub token may be invalid or expired."
-                                .to_string(),
+                match classify(&e) {
+                    // Auth errors: fail immediately with typed AuthError (no retry)
+                    ErrorKind::Auth => {
+                        return Err(crate::fetch::AuthError {
+                            message:
+                                "Authentication failed. Your GitHub token may be invalid or expired."
+                                    .to_string(),
+                        }
+                        .into());
                     }
-                    .into());
-                }
-
-                // Rate limit: fail immediately (caller handles differently)
-                if error_str.contains("rate limit") || error_str.contains("403") {
-                    return Err(anyhow!(
-                        "GitHub API rate limit exceeded. Wait a few minutes and try again."
-                    ));
-                }
-
-                // Permission errors: fail immediately
-                if error_str.contains("do not have permission")
-                    || error_str.contains("resources do not exist")
-                {
-                    return Err(anyhow!("Repository not found or no access. Check repo name and token permissions (needs 'repo' scope for private repos)."));
+                    ErrorKind::RateLimit => {
+                        return Err(anyhow!(
+                            "GitHub API rate limit exceeded. Wait a few minutes and try again."
+                        ));
+                    }
+                    ErrorKind::SsoRequired { url } => {
+                        return Err(sso_error(url).into());
+                    }
+                    ErrorKind::NoAccess => {
+                        return Err(diagnose_access(client, &query, &e.to_string()).await.into());
+                    }
+                    ErrorKind::Transient => {}
                 }
 
                 // Transient errors: retry with backoff

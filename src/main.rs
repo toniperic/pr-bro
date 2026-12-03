@@ -350,7 +350,7 @@ async fn main() {
     // Non-interactive path: fetch and score PRs, with auth re-prompt on failure
     let mut current_client = client;
     let mut current_auth_username = auth_username;
-    let (active_scored, snoozed_scored, _rate_limit) = loop {
+    let (active_scored, snoozed_scored, _rate_limit, _failures) = loop {
         match pr_bro::fetch::fetch_and_score_prs(
             &current_client,
             &config,
