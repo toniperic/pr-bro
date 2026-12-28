@@ -75,6 +75,47 @@ Use `pr-bro --help` for all command-line options. Press `?` in the TUI for keybo
 
 **ETag-based HTTP caching** reduces GitHub API calls. Auto-refresh only fetches if data changed on the server. Manual refresh bypasses in-memory cache.
 
+## Custom keybindings
+
+pr-bro lets you bind extra TUI keys to shell commands that operate on the selected PR. Built-in keys (`j`/`k`/`o`/`s`/`u`/`z`/`Tab`/`r`/`?`/`b`/`x`/`q`/`Ctrl-C`) cannot be rebound.
+
+Add a `keybindings:` list to `~/.config/pr-bro/config.yaml`:
+
+```yaml
+keybindings:
+  - key: y
+    description: Copy PR URL to clipboard
+    command: 'printf "%s" "$PR_BRO_URL" | xclip -selection clipboard'
+  - key: d
+    description: View PR diff (delta)
+    command: 'gh pr diff --repo "$PR_BRO_REPO" "$PR_BRO_NUMBER" | delta --paging=always'
+    interactive: true
+```
+
+`xclip` is for Linux with X11; use `pbcopy` on macOS. The diff example needs `gh` and `delta`.
+
+### Fields
+
+| Field         | Required | Default | Notes |
+|---------------|----------|---------|-------|
+| `key`         | yes      |         | Single bare key (`a`–`z`, `A`–`Z`, digits, punctuation), function keys (`f1`–`f12`), or names (`enter`, `tab`, `space`, `esc`, `backspace`, `home`, `end`, `pageup`, `pagedown`, `insert`, `delete`, `left`, `right`, `up`, `down`). No modifiers, no chords. Capitals (`S`) mean Shift+key. |
+| `description` | yes      |         | Shown in `?` help popup. |
+| `command`     | yes      |         | Passed to `sh -c`. |
+| `interactive` | no       | `false` | `true` suspends the TUI and attaches the child to the terminal (for tools like `delta`, `vim`, `tig`). `false` spawns detached with `stdin`/`stdout`/`stderr` → `/dev/null`. |
+
+### Environment variables (set on the child)
+
+| Variable         | Source                    |
+|------------------|---------------------------|
+| `PR_BRO_URL`     | PR HTML URL               |
+| `PR_BRO_NUMBER`  | PR number                 |
+| `PR_BRO_REPO`    | `owner/name`              |
+| `PR_BRO_TITLE`   | PR title                  |
+| `PR_BRO_AUTHOR`  | PR author login           |
+| `PR_BRO_BRANCH`  | head ref name (may be empty if the PR was not fully enriched due to rate limiting) |
+
+The PR's author controls `PR_BRO_TITLE`, `PR_BRO_BRANCH` and `PR_BRO_AUTHOR`, so treat them as untrusted input. Always double-quote them, and never pass them to `eval` or build a nested `sh -c` string from them. Quoting does not stop a value starting with `-` from being read as an option, so prefer the PR number where you can: `gh pr checkout "$PR_BRO_NUMBER" --repo "$PR_BRO_REPO"` rather than `git checkout "$PR_BRO_BRANCH"`.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and commit message format.
