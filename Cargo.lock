@@ -2485,6 +2485,7 @@ dependencies = [
  "serde_json",
  "terminal-light",
  "terminal_size",
+ "thiserror 2.0.18",
  "tokio",
  "tokio-retry",
  "webbrowser",

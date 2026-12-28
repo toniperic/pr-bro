@@ -221,6 +221,18 @@ async fn main() {
         }
     }
 
+    if let Some(ref bindings) = config.keybindings {
+        if let Err(errors) =
+            pr_bro::keybindings::validate(bindings, pr_bro::tui::NORMAL_MODE_BUILTIN_KEYS)
+        {
+            eprintln!("Keybinding config errors:");
+            for error in errors {
+                eprintln!("  - {}", error);
+            }
+            std::process::exit(EXIT_CONFIG);
+        }
+    }
+
     // Load snooze state (before credential setup - no network required)
     let snooze_path = pr_bro::snooze::get_snooze_path();
     let mut snooze_state = match pr_bro::snooze::load_snooze_state(&snooze_path) {

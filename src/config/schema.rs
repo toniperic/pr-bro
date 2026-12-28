@@ -26,6 +26,10 @@ pub struct Config {
     /// Theme selection: "dark", "light", or "auto" (detects terminal background)
     #[serde(default = "default_theme")]
     pub theme: String,
+
+    /// Custom keybindings (optional). See docs for the schema.
+    #[serde(default)]
+    pub keybindings: Option<Vec<crate::keybindings::KeyBinding>>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

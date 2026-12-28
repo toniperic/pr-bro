@@ -241,6 +241,28 @@ pub async fn run_tui(mut app: App, mut client: octocrab::Octocrab) -> anyhow::Re
     Ok(())
 }
 
+/// Keys consumed by the Normal-mode match arms below. Custom keybindings cannot
+/// shadow these (validated at startup; would otherwise be silently swallowed by
+/// the built-in match arm). KEEP IN SYNC with `handle_key_event` arms.
+/// Ctrl+C is omitted: custom keys cannot have modifiers.
+pub const NORMAL_MODE_BUILTIN_KEYS: &[KeyCode] = &[
+    KeyCode::Char('q'),
+    KeyCode::Char('j'),
+    KeyCode::Char('k'),
+    KeyCode::Down,
+    KeyCode::Up,
+    KeyCode::Enter,
+    KeyCode::Char('o'),
+    KeyCode::Char('s'),
+    KeyCode::Char('u'),
+    KeyCode::Char('z'),
+    KeyCode::Tab,
+    KeyCode::Char('r'),
+    KeyCode::Char('?'),
+    KeyCode::Char('b'),
+    KeyCode::Char('x'),
+];
+
 fn handle_key_event(app: &mut App, key: KeyEvent) {
     match app.input_mode {
         app::InputMode::Normal => {
