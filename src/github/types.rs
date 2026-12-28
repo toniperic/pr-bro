@@ -16,6 +16,7 @@ pub struct PullRequest {
     pub labels: Vec<String>,        // GitHub label names on this PR
     pub user_has_reviewed: bool,    // Whether the authenticated user has submitted a review
     pub filtered_size: Option<u64>, // Size after applying exclude patterns (if configured)
+    pub branch: String, // Head ref name (populated by enrichment; empty if rate-limited)
 }
 
 impl PullRequest {

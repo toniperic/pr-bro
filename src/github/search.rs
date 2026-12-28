@@ -61,6 +61,7 @@ pub async fn search_prs(client: &Octocrab, query: &str) -> Result<Vec<PullReques
                             labels: issue.labels.iter().map(|l| l.name.clone()).collect(),
                             user_has_reviewed: false, // Will be populated by enrichment
                             filtered_size: None, // Will be set by enrich_pr if exclude patterns configured
+                            branch: String::new(), // Populated by enrich_pr
                         }
                     })
                     .collect();
@@ -115,7 +116,7 @@ async fn fetch_pr_details(
     owner: &str,
     repo: &str,
     number: u64,
-) -> Result<(u64, u64, bool)> {
+) -> Result<(u64, u64, bool, String)> {
     let pr = client
         .pulls(owner, repo)
         .get(number)
@@ -125,8 +126,9 @@ async fn fetch_pr_details(
     let additions = pr.additions.unwrap_or(0);
     let deletions = pr.deletions.unwrap_or(0);
     let draft = pr.draft.unwrap_or(false);
+    let branch = pr.head.ref_field;
 
-    Ok((additions, deletions, draft))
+    Ok((additions, deletions, draft, branch))
 }
 
 /// Fetch PR review count (approved reviews) and check if authenticated user has reviewed
@@ -234,10 +236,11 @@ async fn enrich_pr(
     let reviews_fut = fetch_pr_reviews(client, owner, repo_name, pr.number, auth_username);
 
     match tokio::try_join!(details_fut, reviews_fut) {
-        Ok(((additions, deletions, draft), (approvals, user_has_reviewed))) => {
+        Ok(((additions, deletions, draft, branch), (approvals, user_has_reviewed))) => {
             pr.additions = additions;
             pr.deletions = deletions;
             pr.draft = draft;
+            pr.branch = branch;
             pr.approvals = approvals;
             pr.user_has_reviewed = user_has_reviewed;
 
