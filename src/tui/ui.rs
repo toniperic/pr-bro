@@ -554,26 +554,17 @@ fn centered_rect_fixed(width: u16, height: u16, area: Rect) -> Rect {
     }
 }
 
+/// One "key  description" line of the help popup
+fn help_row<'a>(key: &str, desc: &'a str, key_width: usize, key_style: Style) -> Line<'a> {
+    Line::from(vec![
+        Span::styled(format!("{:<key_width$}", key), key_style),
+        Span::raw(desc),
+    ])
+}
+
 /// Render the help overlay popup
 fn render_help_popup(frame: &mut Frame, app: &App) {
-    let popup_area = centered_rect_fixed(50, 17, frame.area());
-
-    // Clear the background
-    frame.render_widget(Clear, popup_area);
-
-    // Render the popup border with accent color
-    let block = Block::bordered()
-        .title(" Keyboard Shortcuts ")
-        .border_style(Style::default().fg(app.theme_colors.popup_border))
-        .title_style(app.theme_colors.popup_title)
-        .style(Style::default().bg(app.theme_colors.popup_bg));
-    frame.render_widget(block.clone(), popup_area);
-
-    // Get inner area (inside the border)
-    let inner = block.inner(popup_area);
-
-    // Build help text with two-column layout using programmatic padding
-    let help_entries: Vec<(&str, &str)> = vec![
+    let builtins: Vec<(&str, &str)> = vec![
         ("j / Down", "Move down"),
         ("k / Up", "Move up"),
         ("Enter / o", "Open PR in browser"),
@@ -587,28 +578,59 @@ fn render_help_popup(frame: &mut Frame, app: &App) {
         ("q / Ctrl-c", "Quit"),
     ];
 
-    let max_key_width = help_entries.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
-
-    let mut help_lines: Vec<Line> = help_entries
+    let custom: Vec<(&str, &str)> = app
+        .config
+        .keybindings
         .iter()
-        .map(|(key, description)| {
-            Line::from(vec![
-                Span::styled(
-                    format!("{:<width$}", key, width = max_key_width + 4),
-                    Style::default()
-                        .fg(app.theme_colors.status_key_color)
-                        .bold(),
-                ),
-                Span::raw(*description),
-            ])
-        })
+        .flatten()
+        .map(|kb| (kb.key.as_str(), kb.description.as_str()))
         .collect();
+
+    let key_width = builtins
+        .iter()
+        .chain(custom.iter())
+        .map(|(k, _)| k.len())
+        .max()
+        .unwrap_or(0)
+        + 4;
+    let key_style = Style::default()
+        .fg(app.theme_colors.status_key_color)
+        .bold();
+
+    let mut help_lines: Vec<Line> = builtins
+        .iter()
+        .map(|(k, d)| help_row(k, d, key_width, key_style))
+        .collect();
+
+    if !custom.is_empty() {
+        help_lines.push(Line::from(""));
+        help_lines.push(Line::from(Span::styled(
+            "Custom bindings",
+            Style::default().fg(app.theme_colors.muted),
+        )));
+        for (k, d) in &custom {
+            help_lines.push(help_row(k, d, key_width, key_style));
+        }
+    }
 
     help_lines.push(Line::from(""));
     help_lines.push(Line::from(Span::styled(
         "Press any key to close",
         Style::default().fg(app.theme_colors.muted),
     )));
+
+    let popup_height = ((help_lines.len() + 2) as u16).min(frame.area().height.saturating_sub(2));
+    let popup_area = centered_rect_fixed(50, popup_height, frame.area());
+    frame.render_widget(Clear, popup_area);
+
+    let block = Block::bordered()
+        .title(" Keyboard Shortcuts ")
+        .border_style(Style::default().fg(app.theme_colors.popup_border))
+        .title_style(app.theme_colors.popup_title)
+        .style(Style::default().bg(app.theme_colors.popup_bg));
+    frame.render_widget(block.clone(), popup_area);
+
+    let inner = block.inner(popup_area);
 
     let help_text = Paragraph::new(help_lines);
     frame.render_widget(help_text, inner);
