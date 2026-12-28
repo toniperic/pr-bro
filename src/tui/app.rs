@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
+use tokio::sync::mpsc;
 
 const MAX_UNDO: usize = 50;
 
@@ -73,6 +74,10 @@ pub struct App {
     pub theme: Theme,
     pub theme_colors: ThemeColors,
     pub last_interaction: Instant,
+    /// Set by handle_key_event when a custom interactive binding fires; drained by the main loop.
+    pub pending_interactive: Option<(crate::keybindings::KeyBinding, PullRequest)>,
+    pub flash_tx: mpsc::UnboundedSender<String>,
+    pub flash_rx: mpsc::UnboundedReceiver<String>,
 }
 
 impl App {
@@ -94,6 +99,8 @@ impl App {
         if !active_prs.is_empty() {
             table_state.select(Some(0));
         }
+
+        let (flash_tx, flash_rx) = mpsc::unbounded_channel();
 
         Self {
             active_prs,
@@ -123,6 +130,9 @@ impl App {
             theme,
             theme_colors: ThemeColors::new(theme),
             last_interaction: Instant::now(),
+            pending_interactive: None,
+            flash_tx,
+            flash_rx,
         }
     }
 
@@ -140,6 +150,8 @@ impl App {
         no_version_check: bool,
         theme: Theme,
     ) -> Self {
+        let (flash_tx, flash_rx) = mpsc::unbounded_channel();
+
         Self {
             active_prs: Vec::new(),
             snoozed_prs: Vec::new(),
@@ -168,6 +180,9 @@ impl App {
             theme,
             theme_colors: ThemeColors::new(theme),
             last_interaction: Instant::now(),
+            pending_interactive: None,
+            flash_tx,
+            flash_rx,
         }
     }
 

@@ -2473,6 +2473,7 @@ dependencies = [
  "glob",
  "http",
  "humantime",
+ "libc",
  "octocrab",
  "owo-colors",
  "ratatui",

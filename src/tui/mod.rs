@@ -90,6 +90,34 @@ pub async fn run_tui(mut app: App, mut client: octocrab::Octocrab) -> anyhow::Re
             }
         }
 
+        while let Ok(msg) = app.flash_rx.try_recv() {
+            app.show_flash(msg);
+        }
+
+        if let Some((binding, pr)) = app.pending_interactive.take() {
+            events.stop().await;
+            // Drawing hides the cursor and ratatui::restore() doesn't bring it back
+            let _ = terminal.show_cursor();
+            ratatui::restore();
+
+            // Buffering stays on: a background fetch may still log while the child
+            // owns the terminal.
+            crate::stderr_buffer::flush();
+
+            let result = crate::keybindings::run_interactive(&binding, &pr);
+
+            terminal = ratatui::init();
+            events = EventHandler::new(250, refresh_secs);
+            // The command may have changed the PR, and the refresh timer just restarted
+            app.needs_refresh = true;
+
+            if let Some(msg) = crate::keybindings::failure_message(result, &binding.description) {
+                app.show_flash(msg);
+            }
+
+            continue;
+        }
+
         // Check if background fetch has completed
         if let Some(handle) = &mut pending_fetch {
             if handle.is_finished() {
@@ -319,7 +347,7 @@ fn handle_key_event(app: &mut App, key: KeyEvent) {
                     app.dismiss_update_banner();
                 }
 
-                _ => {}
+                _ => dispatch_custom_binding(app, &key),
             }
         }
         app::InputMode::SnoozeInput => {
@@ -354,5 +382,32 @@ fn handle_key_event(app: &mut App, key: KeyEvent) {
             // Any key exits help
             app.dismiss_help();
         }
+    }
+}
+
+fn dispatch_custom_binding(app: &mut App, key: &KeyEvent) {
+    if key.modifiers.intersects(!KeyModifiers::SHIFT) {
+        return;
+    }
+
+    let Some(binding) = app
+        .config
+        .keybindings
+        .iter()
+        .flatten()
+        .find(|kb| crate::keybindings::parse_key(&kb.key) == Ok(key.code))
+    else {
+        return;
+    };
+
+    let Some(pr) = app.selected_pr() else {
+        app.show_flash("No PR selected".to_string());
+        return;
+    };
+
+    if binding.interactive {
+        app.pending_interactive = Some((binding.clone(), pr.clone()));
+    } else {
+        crate::keybindings::spawn_detached(binding, pr, app.flash_tx.clone());
     }
 }
