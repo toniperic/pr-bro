@@ -101,6 +101,7 @@ pub async fn run_tui(mut app: App, mut client: octocrab::Octocrab) -> anyhow::Re
                     Ok(Ok(Err(e))) => {
                         if e.downcast_ref::<crate::fetch::AuthError>().is_some() {
                             // Auth failure: restore terminal, re-prompt, re-init
+                            events.stop().await;
                             ratatui::restore();
 
                             match crate::credentials::reprompt_for_token() {
@@ -148,6 +149,7 @@ pub async fn run_tui(mut app: App, mut client: octocrab::Octocrab) -> anyhow::Re
                                     app.show_flash(format!("Re-auth cancelled: {}", pe));
                                 }
                             }
+                            events = EventHandler::new(250, refresh_secs);
                         } else {
                             app.show_flash(format!("Refresh failed: {}", e));
                         }
