@@ -90,6 +90,34 @@ pub async fn run_tui(mut app: App, mut client: octocrab::Octocrab) -> anyhow::Re
             }
         }
 
+        while let Ok(msg) = app.flash_rx.try_recv() {
+            app.show_flash(msg);
+        }
+
+        if let Some((binding, pr)) = app.pending_interactive.take() {
+            events.stop().await;
+            // Drawing hides the cursor and ratatui::restore() doesn't bring it back
+            let _ = terminal.show_cursor();
+            ratatui::restore();
+
+            // Buffering stays on: a background fetch may still log while the child
+            // owns the terminal.
+            crate::stderr_buffer::flush();
+
+            let result = crate::keybindings::run_interactive(&binding, &pr);
+
+            terminal = ratatui::init();
+            events = EventHandler::new(250, refresh_secs);
+            // The command may have changed the PR, and the refresh timer just restarted
+            app.needs_refresh = true;
+
+            if let Some(msg) = crate::keybindings::failure_message(result, &binding.description) {
+                app.show_flash(msg);
+            }
+
+            continue;
+        }
+
         // Check if background fetch has completed
         if let Some(handle) = &mut pending_fetch {
             if handle.is_finished() {
@@ -101,6 +129,7 @@ pub async fn run_tui(mut app: App, mut client: octocrab::Octocrab) -> anyhow::Re
                     Ok(Ok(Err(e))) => {
                         if e.downcast_ref::<crate::fetch::AuthError>().is_some() {
                             // Auth failure: restore terminal, re-prompt, re-init
+                            events.stop().await;
                             ratatui::restore();
 
                             match crate::credentials::reprompt_for_token() {
@@ -148,6 +177,7 @@ pub async fn run_tui(mut app: App, mut client: octocrab::Octocrab) -> anyhow::Re
                                     app.show_flash(format!("Re-auth cancelled: {}", pe));
                                 }
                             }
+                            events = EventHandler::new(250, refresh_secs);
                         } else {
                             app.show_flash(format!("Refresh failed: {}", e));
                         }
@@ -239,6 +269,28 @@ pub async fn run_tui(mut app: App, mut client: octocrab::Octocrab) -> anyhow::Re
     Ok(())
 }
 
+/// Keys consumed by the Normal-mode match arms below. Custom keybindings cannot
+/// shadow these (validated at startup; would otherwise be silently swallowed by
+/// the built-in match arm). KEEP IN SYNC with `handle_key_event` arms.
+/// Ctrl+C is omitted: custom keys cannot have modifiers.
+pub const NORMAL_MODE_BUILTIN_KEYS: &[KeyCode] = &[
+    KeyCode::Char('q'),
+    KeyCode::Char('j'),
+    KeyCode::Char('k'),
+    KeyCode::Down,
+    KeyCode::Up,
+    KeyCode::Enter,
+    KeyCode::Char('o'),
+    KeyCode::Char('s'),
+    KeyCode::Char('u'),
+    KeyCode::Char('z'),
+    KeyCode::Tab,
+    KeyCode::Char('r'),
+    KeyCode::Char('?'),
+    KeyCode::Char('b'),
+    KeyCode::Char('x'),
+];
+
 fn handle_key_event(app: &mut App, key: KeyEvent) {
     match app.input_mode {
         app::InputMode::Normal => {
@@ -295,7 +347,7 @@ fn handle_key_event(app: &mut App, key: KeyEvent) {
                     app.dismiss_update_banner();
                 }
 
-                _ => {}
+                _ => dispatch_custom_binding(app, &key),
             }
         }
         app::InputMode::SnoozeInput => {
@@ -330,5 +382,32 @@ fn handle_key_event(app: &mut App, key: KeyEvent) {
             // Any key exits help
             app.dismiss_help();
         }
+    }
+}
+
+fn dispatch_custom_binding(app: &mut App, key: &KeyEvent) {
+    if key.modifiers.intersects(!KeyModifiers::SHIFT) {
+        return;
+    }
+
+    let Some(binding) = app
+        .config
+        .keybindings
+        .iter()
+        .flatten()
+        .find(|kb| crate::keybindings::parse_key(&kb.key) == Ok(key.code))
+    else {
+        return;
+    };
+
+    let Some(pr) = app.selected_pr() else {
+        app.show_flash("No PR selected".to_string());
+        return;
+    };
+
+    if binding.interactive {
+        app.pending_interactive = Some((binding.clone(), pr.clone()));
+    } else {
+        crate::keybindings::spawn_detached(binding, pr, app.flash_tx.clone());
     }
 }
