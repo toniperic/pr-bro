@@ -56,7 +56,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         InputMode::SnoozeInput => render_snooze_popup(frame, app),
         InputMode::Help => render_help_popup(frame, app),
         InputMode::ScoreBreakdown => render_score_breakdown_popup(frame, app),
-        InputMode::Normal => {}
+        InputMode::Normal => {
+            if app.error_popup.is_some() {
+                render_error_popup(frame, app);
+            }
+        }
     }
 
     // Render loading overlay if loading (appears on top of everything)
@@ -368,14 +372,26 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
             hint_spans.push(Span::raw(*label));
         }
 
-        let mut spans = vec![
+        let mut spans = Vec::new();
+        if let Some(err) = &app.last_error {
+            spans.push(Span::styled(
+                format!("⚠ {} ", err.hint),
+                Style::default().fg(app.theme_colors.flash_error).bold(),
+            ));
+            spans.push(Span::styled(
+                "e",
+                Style::default().fg(app.theme_colors.status_key_color),
+            ));
+            spans.push(Span::raw(":errors  "));
+        }
+        spans.extend([
             Span::styled(count, Style::default().fg(app.theme_colors.muted)),
             Span::raw(" "),
             Span::styled(view_mode, Style::default().fg(app.theme_colors.muted)),
             Span::raw(" "),
             Span::styled(refresh_time, Style::default().fg(app.theme_colors.muted)),
             Span::raw("  "),
-        ];
+        ]);
         spans.extend(hint_spans);
         Line::from(spans)
     };
@@ -556,7 +572,7 @@ fn centered_rect_fixed(width: u16, height: u16, area: Rect) -> Rect {
 
 /// Render the help overlay popup
 fn render_help_popup(frame: &mut Frame, app: &App) {
-    let popup_area = centered_rect_fixed(50, 17, frame.area());
+    let popup_area = centered_rect_fixed(50, 18, frame.area());
 
     // Clear the background
     frame.render_widget(Clear, popup_area);
@@ -583,6 +599,7 @@ fn render_help_popup(frame: &mut Frame, app: &App) {
         ("z", "Undo last action"),
         ("Tab", "Toggle Active/Snoozed"),
         ("r", "Refresh PRs (bypasses cache)"),
+        ("e", "Show errors from last refresh"),
         ("?", "Show/hide this help"),
         ("q / Ctrl-c", "Quit"),
     ];
@@ -612,6 +629,79 @@ fn render_help_popup(frame: &mut Frame, app: &App) {
 
     let help_text = Paragraph::new(help_lines);
     frame.render_widget(help_text, inner);
+}
+
+/// Number of rows `text` occupies when word-wrapped to `width` columns (approximate).
+fn wrapped_height(text: &str, width: u16) -> u16 {
+    let width = width.max(1) as usize;
+    text.lines()
+        .map(|line| {
+            let len = line.chars().count();
+            len.div_ceil(width).max(1)
+        })
+        .sum::<usize>()
+        .min(u16::MAX as usize) as u16
+}
+
+const DETAILS_NOTE: &str =
+    "Full details, including links to fix this, are printed in the terminal after you quit PR Bro.";
+
+/// Render the error popup centered over the PR list
+fn render_error_popup(frame: &mut Frame, app: &App) {
+    let Some(popup) = &app.error_popup else {
+        return;
+    };
+    let area = frame.area();
+
+    // Up to 90 columns wide; tall enough for the wrapped text plus padding + footer
+    let width = area.width.saturating_sub(4).min(90);
+    let text_width = width.saturating_sub(4); // borders + 1 col padding each side
+    let height =
+        wrapped_height(&popup.body, text_width) + wrapped_height(DETAILS_NOTE, text_width) + 7; // borders, padding, blanks, footer
+    let popup_area = centered_rect_fixed(width, height, area);
+
+    frame.render_widget(Clear, popup_area);
+
+    let error_color = app.theme_colors.flash_error;
+    let block = Block::bordered()
+        .title(format!(" {} ", popup.title))
+        .border_style(Style::default().fg(error_color))
+        .title_style(Style::default().fg(error_color).bold())
+        .padding(ratatui::widgets::Padding::uniform(1))
+        .style(Style::default().bg(app.theme_colors.popup_bg));
+    let inner = block.inner(popup_area);
+    frame.render_widget(block, popup_area);
+
+    let note_height = wrapped_height(DETAILS_NOTE, inner.width);
+    let [body_area, _, note_area, footer_area] = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(1),
+        Constraint::Length(note_height),
+        Constraint::Length(1),
+    ])
+    .areas(inner);
+
+    let body = Paragraph::new(popup.body.as_str()).wrap(ratatui::widgets::Wrap { trim: false });
+    frame.render_widget(body, body_area);
+
+    let key_style = Style::default()
+        .fg(app.theme_colors.status_key_color)
+        .bold();
+    let muted = Style::default().fg(app.theme_colors.muted);
+    frame.render_widget(
+        Paragraph::new(Span::styled(DETAILS_NOTE, muted))
+            .wrap(ratatui::widgets::Wrap { trim: false }),
+        note_area,
+    );
+    let footer = Line::from(vec![
+        Span::styled("Esc", key_style),
+        Span::styled(" dismiss  ", muted),
+        Span::styled("r", key_style),
+        Span::styled(" retry  ", muted),
+        Span::styled("q", key_style),
+        Span::styled(" quit", muted),
+    ]);
+    frame.render_widget(Paragraph::new(footer), footer_area);
 }
 
 /// Render the loading spinner overlay

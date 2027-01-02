@@ -25,6 +25,43 @@ impl fmt::Display for AuthError {
 
 impl std::error::Error for AuthError {}
 
+/// A single query that failed during a fetch, with a human-readable reason.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QueryFailure {
+    pub query: String,
+    pub message: String,
+    /// Won't fix itself on the next refresh (no access, SSO, invalid query),
+    /// as opposed to transient failures (rate limits, timeouts, 5xx, network).
+    pub persistent: bool,
+}
+
+/// Every configured query failed. Carries the per-query reasons so callers
+/// (e.g. the TUI) can show them instead of a generic message.
+#[derive(Debug)]
+pub struct AllQueriesFailed {
+    pub failures: Vec<QueryFailure>,
+}
+
+impl fmt::Display for AllQueriesFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "All queries failed. Check your network connection and GitHub token."
+        )
+    }
+}
+
+impl std::error::Error for AllQueriesFailed {}
+
+/// Result of a successful fetch: active PRs, snoozed PRs, remaining rate limit,
+/// and any queries that failed while others succeeded.
+pub type FetchOutput = (
+    Vec<(PullRequest, ScoreResult)>,
+    Vec<(PullRequest, ScoreResult)>,
+    Option<u64>,
+    Vec<QueryFailure>,
+);
+
 /// Fetch PRs from all configured queries, deduplicate, score, and split into
 /// active and snoozed lists. Both lists are sorted by score descending.
 ///
@@ -37,11 +74,7 @@ pub async fn fetch_and_score_prs(
     cache_config: &CacheConfig,
     verbose: bool,
     auth_username: Option<&str>,
-) -> Result<(
-    Vec<(PullRequest, ScoreResult)>,
-    Vec<(PullRequest, ScoreResult)>,
-    Option<u64>,
-)> {
+) -> Result<FetchOutput> {
     if verbose {
         let cache_status = if cache_config.enabled {
             "enabled"
@@ -57,6 +90,7 @@ pub async fn fetch_and_score_prs(
     // Search PRs for each query in parallel
     let mut all_prs = Vec::new();
     let mut any_succeeded = false;
+    let mut failures: Vec<QueryFailure> = Vec::new();
 
     let mut futures = FuturesUnordered::new();
     let auth_username_owned = auth_username.map(|s| s.to_string());
@@ -99,18 +133,27 @@ pub async fn fetch_and_score_prs(
                 if e.downcast_ref::<AuthError>().is_some() {
                     return Err(e);
                 }
-                buffered_eprintln!(
-                    "Query failed: {} - {}",
-                    name.as_deref().unwrap_or(&query),
-                    e
-                );
+                let label = name.as_deref().unwrap_or(&query).to_string();
+                buffered_eprintln!("Query failed: {} - {}", label, e);
+                // Keep the TUI message short and link-free; full details
+                // (with links) are in the stderr output printed on exit.
+                let access = e.downcast_ref::<crate::github::errors::AccessError>();
+                let message = match access {
+                    Some(access) => access.summary.clone(),
+                    None => e.to_string(),
+                };
+                failures.push(QueryFailure {
+                    query: label,
+                    message,
+                    persistent: access.is_some(),
+                });
             }
         }
     }
 
     // If all queries failed, return error
     if !any_succeeded && !config.queries.is_empty() {
-        anyhow::bail!("All queries failed. Check your network connection and GitHub token.");
+        return Err(AllQueriesFailed { failures }.into());
     }
 
     // Deduplicate PRs by URL (same PR may appear in multiple queries)
@@ -194,5 +237,10 @@ pub async fn fetch_and_score_prs(
         Err(_) => None,
     };
 
-    Ok((active_scored, snoozed_scored, rate_limit_remaining))
+    Ok((
+        active_scored,
+        snoozed_scored,
+        rate_limit_remaining,
+        failures,
+    ))
 }

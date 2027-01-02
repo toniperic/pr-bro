@@ -13,6 +13,9 @@ theme: auto
 # Auto-refresh interval in seconds (default: 300 = 5 minutes)
 auto_refresh_interval: 300
 
+# Also pop up temporary refresh errors, e.g. rate limits (default: false)
+error_popup: false
+
 # Global scoring configuration (applies to all queries unless overridden)
 scoring:
   base_score: 100
@@ -231,6 +234,29 @@ theme: light   # Always use light theme
 ```
 
 If auto-detection fails (e.g., over SSH or in tmux), it falls back to the dark theme.
+
+## Error Popup
+
+PR Bro sorts refresh errors into two kinds:
+
+- **Persistent errors** won't fix themselves on the next refresh: your token can't access a repository, isn't authorized for your organization's SSO, or a query is invalid. These **always** open a popup, because otherwise you'd just see an empty list with no prominent sign of why.
+- **Temporary errors** usually clear up on their own: GitHub's Search API fails now and then (timeouts, 502s, secondary rate limits), and one failed query shouldn't hide the results of the others. By default these don't interrupt you.
+
+Either way:
+
+- The status bar shows a hint such as `⚠ 1 query failed  e:errors`.
+- Press `e` to open a popup with each failed query and why it failed.
+- Full details, including links (e.g. to authorize your token for an organization's SSO), are printed in the terminal after you quit.
+
+To have temporary errors pop up as they happen too:
+
+```yaml
+error_popup: true   # default: false
+```
+
+Once dismissed, an error won't reappear on every auto-refresh — only when it changes, or comes back after a successful refresh. Press `r` in the popup to retry.
+
+An invalid or expired token is handled separately: PR Bro leaves the TUI and asks for a new one.
 
 ## Config Validation
 

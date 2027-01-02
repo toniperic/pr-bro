@@ -27,6 +27,15 @@ pub enum InputMode {
     ScoreBreakdown,
 }
 
+/// A prominent error shown as a centered popup over the PR list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ErrorPopup {
+    pub title: String,
+    pub body: String,
+    /// Short text for the status bar, e.g. "2 queries failed".
+    pub hint: String,
+}
+
 #[derive(Debug, Clone)]
 pub enum UndoAction {
     Snoozed {
@@ -55,6 +64,17 @@ pub struct App {
     pub input_mode: InputMode,
     pub snooze_input: String,
     pub flash_message: Option<(String, Instant)>,
+    /// Error popup currently shown (rendered over Normal mode).
+    pub error_popup: Option<ErrorPopup>,
+    /// Errors from the most recent refresh; viewable with `e` even when the
+    /// popup isn't opened automatically. Cleared by a fully successful refresh.
+    pub last_error: Option<ErrorPopup>,
+    /// Whether a transient error happened this session while the popup was
+    /// off for those (for the after-quit config hint).
+    pub had_transient_errors: bool,
+    /// Last popup the user dismissed; the identical error isn't re-shown on
+    /// every auto-refresh until it changes or a refresh succeeds.
+    pub dismissed_error: Option<ErrorPopup>,
     pub undo_stack: VecDeque<UndoAction>,
     pub last_refresh: Instant,
     pub needs_refresh: bool,
@@ -105,6 +125,10 @@ impl App {
             input_mode: InputMode::Normal,
             snooze_input: String::new(),
             flash_message: None,
+            error_popup: None,
+            last_error: None,
+            had_transient_errors: false,
+            dismissed_error: None,
             undo_stack: VecDeque::new(),
             last_refresh: Instant::now(),
             needs_refresh: false,
@@ -150,6 +174,10 @@ impl App {
             input_mode: InputMode::Normal,
             snooze_input: String::new(),
             flash_message: None,
+            error_popup: None,
+            last_error: None,
+            had_transient_errors: false,
+            dismissed_error: None,
             undo_stack: VecDeque::new(),
             last_refresh: Instant::now(),
             needs_refresh: false,
@@ -238,6 +266,74 @@ impl App {
 
     pub fn show_flash(&mut self, msg: String) {
         self.flash_message = Some((msg, Instant::now()));
+    }
+
+    /// Record a refresh error. It's always viewable with `e` and hinted in the
+    /// status bar. It pops up on its own when it's persistent (won't fix itself,
+    /// e.g. no access / SSO), or when `error_popup` is enabled for transient
+    /// errors — unless the user already dismissed this exact error.
+    pub fn record_error(
+        &mut self,
+        title: impl Into<String>,
+        body: impl Into<String>,
+        hint: impl Into<String>,
+        persistent: bool,
+    ) {
+        let popup = ErrorPopup {
+            title: title.into(),
+            body: body.into(),
+            hint: hint.into(),
+        };
+        let auto_open = persistent || self.config.error_popup;
+        if !auto_open {
+            self.had_transient_errors = true;
+        }
+        if auto_open && self.dismissed_error.as_ref() != Some(&popup) {
+            self.error_popup = Some(popup.clone());
+        } else if let Some(shown) = self.error_popup.as_mut() {
+            // Keep an already-open popup up to date
+            *shown = popup.clone();
+        }
+        self.last_error = Some(popup);
+    }
+
+    /// Record the queries that failed, or clear errors if none did.
+    pub fn report_query_failures(&mut self, failures: &[crate::fetch::QueryFailure], all: bool) {
+        if failures.is_empty() {
+            self.error_popup = None;
+            self.dismissed_error = None;
+            self.last_error = None;
+            return;
+        }
+        let title = if all {
+            "Couldn't load PRs"
+        } else {
+            "Some queries failed"
+        };
+        let body = failures
+            .iter()
+            .map(|f| format!("{}\n  {}", f.query, f.message.replace('\n', "\n  ")))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let hint = match failures.len() {
+            1 => "1 query failed".to_string(),
+            n => format!("{n} queries failed"),
+        };
+        let persistent = failures.iter().any(|f| f.persistent);
+        self.record_error(title, body, hint, persistent);
+    }
+
+    /// Open the popup with the latest errors (the `e` key).
+    pub fn show_last_error(&mut self) {
+        match &self.last_error {
+            Some(e) => self.error_popup = Some(e.clone()),
+            None => self.show_flash("No errors from the last refresh".to_string()),
+        }
+    }
+
+    /// Dismiss the error popup; the same error won't pop up again until it changes.
+    pub fn dismiss_error_popup(&mut self) {
+        self.dismissed_error = self.error_popup.take();
     }
 
     pub fn auto_refresh_interval(&self) -> std::time::Duration {
@@ -607,5 +703,165 @@ impl App {
     /// Check if the update banner should be shown
     pub fn has_update_banner(&self) -> bool {
         matches!(self.version_status, VersionStatus::UpdateAvailable { .. })
+    }
+}
+
+#[cfg(test)]
+mod error_popup_tests {
+    use super::*;
+    use crate::fetch::QueryFailure;
+
+    fn app() -> App {
+        app_with("error_popup: true\n")
+    }
+
+    fn app_with(extra_yaml: &str) -> App {
+        let yaml = format!("{extra_yaml}queries:\n  - query: \"is:pr\"\n");
+        let config: Config = serde_saphyr::from_str(&yaml).unwrap();
+        App::new_loading(
+            SnoozeState::new(),
+            PathBuf::from("/nonexistent/snooze.json"),
+            config,
+            CacheConfig { enabled: false },
+            None,
+            false,
+            None,
+            true,
+            Theme::Dark,
+        )
+    }
+
+    fn failure(query: &str, message: &str) -> QueryFailure {
+        QueryFailure {
+            query: query.to_string(),
+            message: message.to_string(),
+            persistent: false,
+        }
+    }
+
+    fn persistent(query: &str, message: &str) -> QueryFailure {
+        QueryFailure {
+            persistent: true,
+            ..failure(query, message)
+        }
+    }
+
+    #[test]
+    fn all_failed_shows_popup_with_every_query() {
+        let mut app = app();
+        app.report_query_failures(&[failure("A", "no access"), failure("B", "sso")], true);
+        let popup = app.error_popup.as_ref().expect("popup shown");
+        assert_eq!(popup.title, "Couldn't load PRs");
+        assert!(popup.body.contains("A\n  no access"));
+        assert!(popup.body.contains("B\n  sso"));
+    }
+
+    #[test]
+    fn partial_failure_has_its_own_title() {
+        let mut app = app();
+        app.report_query_failures(&[failure("A", "no access")], false);
+        assert_eq!(app.error_popup.unwrap().title, "Some queries failed");
+    }
+
+    #[test]
+    fn dismissed_error_is_not_reshown_until_it_changes() {
+        let mut app = app();
+        let same = [failure("A", "no access")];
+        app.report_query_failures(&same, true);
+        app.dismiss_error_popup();
+        app.report_query_failures(&same, true);
+        assert!(app.error_popup.is_none(), "same error stays dismissed");
+
+        app.report_query_failures(&[failure("A", "different")], true);
+        assert!(app.error_popup.is_some(), "a new error pops up again");
+    }
+
+    #[test]
+    fn success_clears_popup_and_dismissal() {
+        let mut app = app();
+        let same = [failure("A", "no access")];
+        app.report_query_failures(&same, true);
+        app.dismiss_error_popup();
+        app.report_query_failures(&[], false);
+        assert!(app.error_popup.is_none());
+
+        app.report_query_failures(&same, true);
+        assert!(
+            app.error_popup.is_some(),
+            "error returning after a success pops up"
+        );
+    }
+
+    #[test]
+    fn popup_disabled_by_default_but_error_is_recorded() {
+        let mut app = app_with("");
+        app.report_query_failures(&[failure("A", "x"), failure("B", "y")], true);
+        assert!(app.error_popup.is_none(), "no automatic popup by default");
+        assert!(app.had_transient_errors);
+        assert_eq!(app.last_error.as_ref().unwrap().hint, "2 queries failed");
+    }
+
+    #[test]
+    fn e_key_opens_last_error_even_when_disabled_or_dismissed() {
+        let mut app = app_with("");
+        app.report_query_failures(&[failure("A", "x")], false);
+        app.show_last_error();
+        assert_eq!(app.error_popup.as_ref().unwrap().hint, "1 query failed");
+        app.dismiss_error_popup();
+        app.show_last_error();
+        assert!(
+            app.error_popup.is_some(),
+            "explicit request ignores dismissal"
+        );
+    }
+
+    #[test]
+    fn e_key_without_errors_flashes() {
+        let mut app = app_with("");
+        app.show_last_error();
+        assert!(app.error_popup.is_none());
+        assert!(app.flash_message.is_some());
+    }
+
+    #[test]
+    fn success_clears_last_error_but_keeps_had_transient_errors() {
+        let mut app = app_with("");
+        app.report_query_failures(&[failure("A", "x")], true);
+        app.report_query_failures(&[], false);
+        assert!(app.last_error.is_none());
+        assert!(app.had_transient_errors);
+    }
+
+    #[test]
+    fn persistent_error_pops_up_even_when_disabled() {
+        let mut app = app_with("");
+        app.report_query_failures(&[persistent("A", "no access")], true);
+        assert!(app.error_popup.is_some());
+        assert!(!app.had_transient_errors, "no config tip needed for it");
+    }
+
+    #[test]
+    fn mixed_failures_pop_up_if_any_is_persistent() {
+        let mut app = app_with("");
+        app.report_query_failures(&[failure("A", "502"), persistent("B", "sso")], false);
+        let popup = app.error_popup.as_ref().expect("popup shown");
+        assert!(popup.body.contains("A\n  502") && popup.body.contains("B\n  sso"));
+    }
+
+    #[test]
+    fn dismissed_persistent_error_stays_dismissed() {
+        let mut app = app_with("");
+        let same = [persistent("A", "no access")];
+        app.report_query_failures(&same, true);
+        app.dismiss_error_popup();
+        app.report_query_failures(&same, true);
+        assert!(app.error_popup.is_none());
+    }
+
+    #[test]
+    fn multiline_messages_are_indented_under_query() {
+        let mut app = app();
+        app.report_query_failures(&[failure("A", "line1\n    line2")], true);
+        assert_eq!(app.error_popup.unwrap().body, "A\n  line1\n      line2");
     }
 }

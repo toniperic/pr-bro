@@ -26,6 +26,13 @@ pub struct Config {
     /// Theme selection: "dark", "light", or "auto" (detects terminal background)
     #[serde(default = "default_theme")]
     pub theme: String,
+
+    /// Open a popup automatically when a refresh fails for a transient reason
+    /// (rate limit, timeout, 5xx, network). Defaults to false. Persistent errors
+    /// (no access, SSO not authorized, invalid query) always pop up.
+    /// Errors are always viewable with `e` and printed after quitting.
+    #[serde(default)]
+    pub error_popup: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
