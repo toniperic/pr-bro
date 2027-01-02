@@ -7,6 +7,99 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2](https://github.com/toniperic/pr-bro/compare/v0.5.1...v0.5.2) - 2027-01-02
+
+### Fixed
+
+- *(ci)* run PR title check on pull_request instead of pull_request_target
+
+### Other
+
+- *(deps)* bump chrono from 0.4.45 to 0.4.46
+- *(deps)* bump http from 1.5.0 to 1.6.0
+- *(deps)* bump anyhow from 1.0.104 to 1.0.105
+- *(deps)* bump rpassword from 7.5.4 to 7.5.5
+- *(deps)* bump clap from 4.6.7 to 4.6.9
+- *(deps)* bump serde-saphyr from 2.0.0 to 2.2.0
+- *(deps)* bump webbrowser from 1.2.6 to 1.2.7
+- host README demo as GIF in repo
+- *(deps)* bump octocrab from 0.54.7 to 0.54.9
+- *(deps)* bump webbrowser from 1.2.5 to 1.2.6
+- *(deps)* bump octocrab from 0.54.5 to 0.54.7
+- *(deps)* bump tokio from 1.53.3 to 1.54.1
+- *(deps)* bump webbrowser from 1.2.4 to 1.2.5
+- *(deps)* bump serde-saphyr from 1.3.0 to 2.0.0
+- *(deps)* bump octocrab from 0.54.3 to 0.54.5
+- *(deps)* bump rustls from 0.23.45 to 0.23.46
+- *(deps)* bump tokio from 1.53.2 to 1.53.3
+- *(deps)* bump octocrab from 0.54.2 to 0.54.3
+- *(deps)* bump serde_json from 1.0.151 to 1.0.154
+- *(deps)* bump xxhash-rust from 0.8.15 to 0.8.19
+- *(deps)* bump tokio from 1.53.1 to 1.53.2
+- *(deps)* bump clap from 4.6.6 to 4.6.7
+- *(deps)* bump serde-saphyr from 1.2.0 to 1.3.0
+- *(deps)* bump rustls from 0.23.44 to 0.23.45
+- *(deps)* bump octocrab from 0.54.1 to 0.54.2
+- *(deps)* bump reqwest from 0.13.4 to 0.13.5
+- *(deps)* bump rustls from 0.23.43 to 0.23.44
+- *(deps)* bump dirs from 6.0.0 to 7.0.0
+- *(deps)* bump serde-saphyr from 1.1.0 to 1.2.0
+- *(deps)* bump owo-colors from 4.3.0 to 4.4.0
+- *(deps)* bump terminal-light from 1.9.0 to 1.9.1
+- *(deps)* bump serde-saphyr from 0.0.29 to 1.1.0
+- *(deps)* bump futures from 0.3.33 to 0.3.34
+- *(deps)* bump webbrowser from 1.2.2 to 1.2.4
+- *(deps)* bump clap from 4.6.4 to 4.6.6
+- *(deps)* bump webbrowser from 1.2.1 to 1.2.2
+- *(deps)* bump http from 1.4.2 to 1.5.0
+- *(deps)* bump rustls from 0.23.42 to 0.23.43
+- *(deps)* bump octocrab from 0.54.0 to 0.54.1
+- *(deps)* bump quinn-proto from 0.11.14 to 0.11.16
+- *(deps)* bump clap from 4.6.2 to 4.6.4
+- *(deps)* bump serde_json from 1.0.150 to 1.0.151
+- *(deps)* bump glob from 0.3.3 to 0.3.4
+- *(deps)* bump serde from 1.0.228 to 1.0.229
+- *(deps)* bump futures from 0.3.32 to 0.3.33
+- *(deps)* bump anyhow from 1.0.103 to 1.0.104
+- *(deps)* bump tokio from 1.52.3 to 1.53.1
+- *(deps)* bump clap from 4.6.1 to 4.6.2
+- *(deps)* bump rustls from 0.23.41 to 0.23.42
+- *(deps)* bump octocrab from 0.53.1 to 0.54.0
+- *(deps)* bump serde-saphyr from 0.0.28 to 0.0.29
+- *(deps)* bump humantime from 2.3.0 to 2.4.0
+- *(deps)* bump terminal-light from 1.8.0 to 1.9.0
+- *(deps)* bump ratatui from 0.30.1 to 0.30.2
+- *(deps)* bump anyhow from 1.0.102 to 1.0.103
+- *(deps)* bump rustls from 0.23.40 to 0.23.41
+- *(deps)* bump serde-saphyr from 0.0.27 to 0.0.28
+- *(deps)* bump actions/checkout from 6 to 7
+- *(deps)* bump ratatui from 0.30.0 to 0.30.1
+- *(deps)* bump tokio-retry from 0.3.1 to 0.3.2
+- *(deps)* bump http from 1.4.1 to 1.4.2
+- *(deps)* bump octocrab from 0.53.0 to 0.53.1
+- *(deps)* bump chrono from 0.4.44 to 0.4.45
+- *(deps)* bump octocrab from 0.51.0 to 0.53.0
+- *(deps)* bump rpassword from 7.5.3 to 7.5.4
+- *(deps)* bump reqwest from 0.13.3 to 0.13.4
+- *(deps)* bump serde-saphyr from 0.0.26 to 0.0.27
+- *(deps)* bump http from 1.4.0 to 1.4.1
+- *(deps)* bump rpassword from 7.5.2 to 7.5.3
+- *(deps)* bump serde_json from 1.0.149 to 1.0.150
+- *(deps)* bump octocrab from 0.50.0 to 0.51.0
+- *(deps)* bump tokio from 1.52.2 to 1.52.3
+- *(deps)* bump rand from 0.9.2 to 0.9.3
+- *(deps)* bump octocrab to 0.50.0
+- *(deps)* bump tokio from 1.52.1 to 1.52.2
+- *(deps)* bump serde-saphyr from 0.0.25 to 0.0.26
+- *(deps)* bump rpassword from 7.5.1 to 7.5.2
+- *(deps)* bump rpassword from 7.5.0 to 7.5.1
+- *(deps)* bump rustls from 0.23.39 to 0.23.40
+- *(deps)* bump rpassword from 7.4.0 to 7.5.0
+- *(deps)* bump reqwest from 0.13.2 to 0.13.3
+- *(deps)* bump octocrab from 0.49.7 to 0.49.9
+- *(deps)* bump rustls from 0.23.38 to 0.23.39
+- *(deps)* bump serde-saphyr from 0.0.24 to 0.0.25
+
 ## [0.5.1](https://github.com/toniperic/pr-bro/compare/v0.5.0...v0.5.1) - 2026-04-24
 
 ### Fixed
