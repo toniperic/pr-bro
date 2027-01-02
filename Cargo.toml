@@ -10,7 +10,7 @@ categories = ["command-line-utilities", "development-tools"]
 exclude = ["docs/demo.gif"]
 
 [dependencies]
-octocrab = "0.54"
+octocrab = "0.55"
 tokio = { version = "1", features = ["full"] }
 reqwest = { version = "0.13", features = ["json"] }
 rustls = { version = "0.23", features = ["ring"] }
